@@ -111,7 +111,9 @@ endfunction()
 # EDPLUGIN_COMMON_WINE), looked for at the first call. fxc is a Windows program: options start with '/', so the paths
 # it gets are relative to the build directory (outputs) or Windows paths through wine's Z: drive (inputs)
 function(edplugin_common_fxc out profile entry var source)
-  find_program(EDPLUGIN_COMMON_WINE wine REQUIRED)
+  if(NOT CMAKE_HOST_WIN32)
+    find_program(EDPLUGIN_COMMON_WINE wine REQUIRED)
+  endif()
   if(NOT EDPLUGIN_COMMON_FXC)
     file(GLOB fxc_found "${MSVC_ROOT}/Windows Kits/10/bin/*/x64/fxc.exe")
     list(SORT fxc_found COMPARE NATURAL)
@@ -123,11 +125,18 @@ function(edplugin_common_fxc out profile entry var source)
     message(FATAL_ERROR "EDPLUGIN_COMMON_FXC='${EDPLUGIN_COMMON_FXC}': no fxc.exe (looked in ${MSVC_ROOT}/Windows Kits/10/bin/*/x64)")
   endif()
   cmake_path(RELATIVE_PATH out BASE_DIRECTORY "${CMAKE_BINARY_DIR}" OUTPUT_VARIABLE out_rel)
+  # on a Windows host fxc runs itself, the source by its own path; elsewhere under wine, through its Z: drive
+  if(CMAKE_HOST_WIN32)
+    set(fxc_run "${EDPLUGIN_COMMON_FXC}")
+    set(fxc_source "${source}")
+  else()
+    set(fxc_run ${CMAKE_COMMAND} -E env WINEDEBUG=-all "${EDPLUGIN_COMMON_WINE}" "${EDPLUGIN_COMMON_FXC}")
+    set(fxc_source "Z:${source}")
+  endif()
   add_custom_command(
     OUTPUT "${out}"
-    COMMAND ${CMAKE_COMMAND} -E env WINEDEBUG=-all
-            "${EDPLUGIN_COMMON_WINE}" "${EDPLUGIN_COMMON_FXC}" /nologo ${ARGN} /T ${profile} /E ${entry} /Vn ${var}
-            /Fh "${out_rel}" "Z:${source}"
+    COMMAND ${fxc_run} /nologo ${ARGN} /T ${profile} /E ${entry} /Vn ${var}
+            /Fh "${out_rel}" "${fxc_source}"
     DEPENDS "${source}"
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     COMMENT "fxc ${profile} ${var}"
